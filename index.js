@@ -501,7 +501,7 @@ testi @testivipseductease`;
 });
 
 // ==========================
-// START WITH LINK
+// START WITH LINK (DENGAN EFEK EMOJI API 🔥)
 // ==========================
 bot.onText(/\/start (.+)/, async (msg, match) => {
   const chatId = msg.chat.id;
@@ -510,32 +510,38 @@ bot.onText(/\/start (.+)/, async (msg, match) => {
   const joined = await checkMembership(chatId);
 
   if (!joined) {
-    return bot.sendMessage(chatId,
-      "🚫 Kamu harus join channel & grup kami dulu untuk melihat konten!",
+    return bot.sendMessage(
+      chatId,
+`🔒 <b>AKSES TERKUNCI!</b>
+
+Untuk membuka dan menonton konten eksklusif ini, kamu wajib bergabung ke <b>Channel</b> & <b>Grup</b> kami terlebih dahulu 👇
+
+<i>Setelah join keduanya, klik tombol verifikasi di bawah!</i>`,
       {
+        parse_mode: "HTML",
+        message_effect_id: "5104841245755180586",
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "Join Channel",
+                text: "📢 Join Channel",
                 url: `https://t.me/${CHANNEL_USERNAME.replace("@", "")}`
-              }
-            ],
-            [
+              },
               {
-                text: "Join Grup",
+                text: "👥 Join Grup",
                 url: GROUP_INVITE_LINK
               }
             ],
             [
               {
-                text: "✅ Saya sudah join",
+                text: "✅ Saya Sudah Join",
                 callback_data: `ck_${kode}`
               }
             ]
           ]
         }
-      });
+      }
+    );
   }
 
   try {
@@ -631,20 +637,23 @@ Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung munc
       );
     }
 
-    bot.sendMessage(msg.chat.id,
-      "👋 Halo! Untuk mendapatkan konten, join channel & grup kami dulu ya!",
+    bot.sendMessage(
+      msg.chat.id,
+`👋 <b>Halo!</b>
+
+Untuk mendapatkan dan menonton konten eksklusif, silakan bergabung ke <b>Channel</b> & <b>Grup</b> kami terlebih dahulu ya 👇`,
       {
+        parse_mode: "HTML",
+        message_effect_id: "5046509860389126442",
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "Join Channel",
+                text: "📢 Join Channel",
                 url: `https://t.me/${CHANNEL_USERNAME.replace("@", "")}`
-              }
-            ],
-            [
+              },
               {
-                text: "Join Grup",
+                text: "👥 Join Grup",
                 url: GROUP_INVITE_LINK
               }
             ]
