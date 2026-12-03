@@ -6,6 +6,13 @@ const token = process.env.BOT_TOKEN;
 const bot = new TelegramBot(token, { polling: true });
 
 // ==========================
+// ERROR HANDLER (Mencegah bot crash & restart berulang)
+// ==========================
+bot.on("polling_error", (err) => console.error("Polling error:", err.message));
+process.on("unhandledRejection", (err) => console.error("Unhandled rejection:", err.message));
+process.on("uncaughtException", (err) => console.error("Uncaught exception:", err.message));
+
+// ==========================
 // DATABASE CONNECTION
 // ==========================
 const pool = new Pool({
@@ -38,6 +45,26 @@ const CONTENT_CAPTION = `Dengan mengklik link dibawah sekali berarti sudah mensu
 const pendingUploads = {};
 
 // ==========================
+// HELPER: KIRIM TEKS PANJANG (AUTO-SPLIT MAX 3500 KARAKTER)
+// ==========================
+async function sendLongMessage(chatId, header, entries) {
+  let text = header;
+
+  for (const entry of entries) {
+    if (text.length + entry.length > 3500) {
+      await bot.sendMessage(chatId, text);
+      text = "";
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+    text += entry;
+  }
+
+  if (text.trim().length > 0) {
+    await bot.sendMessage(chatId, text);
+  }
+}
+
+// ==========================
 // GENERATE RANDOM CODE
 // ==========================
 function generateCode() {
@@ -51,64 +78,62 @@ function generateCode() {
 // CREATE TABLE
 // ==========================
 (async () => {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS videos (
+        id SERIAL PRIMARY KEY,
+        kode TEXT UNIQUE,
+        file_id TEXT,
+        judul TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS videos (
-      id SERIAL PRIMARY KEY,
-      kode TEXT UNIQUE,
-      file_id TEXT,
-      judul TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    // TABEL BARU: isi media per link (foto / video, bisa banyak)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS media_items (
+        id SERIAL PRIMARY KEY,
+        video_id INTEGER REFERENCES videos(id) ON DELETE CASCADE,
+        file_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        urutan INTEGER DEFAULT 0
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS admins (
+        id BIGINT PRIMARY KEY
+      );
+    `);
+
+    await pool.query(
+      "INSERT INTO admins (id) VALUES ($1) ON CONFLICT DO NOTHING",
+      [OWNER_ID]
     );
-  `);
 
-  // TABEL BARU: isi media per link (foto / video, bisa banyak)
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS media_items (
-      id SERIAL PRIMARY KEY,
-      video_id INTEGER REFERENCES videos(id) ON DELETE CASCADE,
-      file_id TEXT NOT NULL,
-      type TEXT NOT NULL,
-      urutan INTEGER DEFAULT 0
-    );
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS admins (
-      id BIGINT PRIMARY KEY
-    );
-  `);
-
-  await pool.query(
-    "INSERT INTO admins (id) VALUES ($1) ON CONFLICT DO NOTHING",
-    [OWNER_ID]
-  );
-
-  console.log("✅ Database ready");
-
+    console.log("✅ Database ready");
+  } catch (err) {
+    console.error("❌ Database init error:", err.message);
+  }
 })();
 
 // ==========================
 // CEK ADMIN
 // ==========================
 async function isAdmin(userId) {
-
   const result = await pool.query(
     "SELECT id FROM admins WHERE id=$1",
     [userId]
   );
 
   return result.rows.length > 0;
-
 }
 
 // ==========================
 // CEK JOIN CHANNEL & GROUP
 // ==========================
 async function checkMembership(userId) {
-
   try {
-
     const channel = await bot.getChatMember(CHANNEL_USERNAME, userId);
     const group = await bot.getChatMember(GROUP_ID, userId);
 
@@ -118,11 +143,9 @@ async function checkMembership(userId) {
     if (!allowed.includes(group.status)) return false;
 
     return true;
-
   } catch {
     return false;
   }
-
 }
 
 // ==========================
@@ -130,7 +153,6 @@ async function checkMembership(userId) {
 // return true kalau ketemu, false kalau tidak
 // ==========================
 async function sendContent(chatId, kode) {
-
   const post = await pool.query(
     "SELECT id, file_id FROM videos WHERE kode=$1",
     [kode]
@@ -159,12 +181,10 @@ async function sendContent(chatId, kode) {
 
   // Telegram: sendMediaGroup maksimal 10 item per kirim, minimal 2
   for (let i = 0; i < items.length; i += 10) {
-
     const chunk = items.slice(i, i + 10);
     const withCaption = i === 0;
 
     if (chunk.length === 1) {
-
       const m = chunk[0];
       const opts = withCaption
         ? { protect_content: true, ...capOpts }
@@ -174,9 +194,7 @@ async function sendContent(chatId, kode) {
         await bot.sendPhoto(chatId, m.file_id, opts);
       else
         await bot.sendVideo(chatId, m.file_id, opts);
-
     } else {
-
       await bot.sendMediaGroup(
         chatId,
         chunk.map((m, idx) => {
@@ -189,77 +207,78 @@ async function sendContent(chatId, kode) {
         }),
         { protect_content: true }
       );
-
     }
-
   }
 
   return true;
-
 }
 
 // ==========================
 // ADD ADMIN
 // ==========================
 bot.onText(/\/addadmin (\d+)/, async (msg, match) => {
+  try {
+    if (msg.chat.id !== OWNER_ID)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
 
-  if (msg.chat.id !== OWNER_ID)
-    return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
+    const id = match[1];
 
-  const id = match[1];
+    await pool.query(
+      "INSERT INTO admins (id) VALUES ($1) ON CONFLICT DO NOTHING",
+      [id]
+    );
 
-  await pool.query(
-    "INSERT INTO admins (id) VALUES ($1) ON CONFLICT DO NOTHING",
-    [id]
-  );
-
-  bot.sendMessage(msg.chat.id, "✅ Admin ditambahkan");
-
+    bot.sendMessage(msg.chat.id, "✅ Admin ditambahkan");
+  } catch (err) {
+    console.error("Error /addadmin:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal menambah admin: ${err.message}`);
+  }
 });
 
 // ==========================
 // LIST ADMIN
 // ==========================
 bot.onText(/\/listadmin/, async msg => {
+  try {
+    if (msg.chat.id !== OWNER_ID)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
 
-  if (msg.chat.id !== OWNER_ID)
-    return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
+    const res = await pool.query("SELECT id FROM admins");
 
-  const res = await pool.query("SELECT id FROM admins");
+    const entries = res.rows.map((r, i) =>
+      r.id == OWNER_ID ? `${i + 1}. ${r.id} (OWNER)\n` : `${i + 1}. ${r.id}\n`
+    );
 
-  let text = "📋 Daftar Admin\n\n";
-
-  res.rows.forEach((r, i) => {
-    if (r.id == OWNER_ID)
-      text += `${i + 1}. ${r.id} (OWNER)\n`;
-    else
-      text += `${i + 1}. ${r.id}\n`;
-  });
-
-  bot.sendMessage(msg.chat.id, text);
-
+    await sendLongMessage(msg.chat.id, "📋 Daftar Admin\n\n", entries);
+  } catch (err) {
+    console.error("Error /listadmin:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal memuat daftar admin: ${err.message}`);
+  }
 });
 
 // ==========================
 // REMOVE ADMIN
 // ==========================
 bot.onText(/\/removeadmin (\d+)/, async (msg, match) => {
+  try {
+    if (msg.chat.id !== OWNER_ID)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
 
-  if (msg.chat.id !== OWNER_ID)
-    return bot.sendMessage(msg.chat.id, "❌ Hanya owner.");
+    const id = parseInt(match[1]);
 
-  const id = parseInt(match[1]);
+    if (id === OWNER_ID)
+      return bot.sendMessage(msg.chat.id, "❌ Owner tidak bisa dihapus.");
 
-  if (id === OWNER_ID)
-    return bot.sendMessage(msg.chat.id, "❌ Owner tidak bisa dihapus.");
+    await pool.query(
+      "DELETE FROM admins WHERE id=$1",
+      [id]
+    );
 
-  await pool.query(
-    "DELETE FROM admins WHERE id=$1",
-    [id]
-  );
-
-  bot.sendMessage(msg.chat.id, "✅ Admin dihapus");
-
+    bot.sendMessage(msg.chat.id, "✅ Admin dihapus");
+  } catch (err) {
+    console.error("Error /removeadmin:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal menghapus admin: ${err.message}`);
+  }
 });
 
 // ==========================
@@ -273,187 +292,196 @@ bot.onText(/\/myid/, msg => {
 // LIST VIDEO
 // ==========================
 bot.onText(/\/listvideo/, async msg => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
 
-  const admin = await isAdmin(msg.chat.id);
+    if (!admin)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
 
-  if (!admin)
-    return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
+    const res = await pool.query(`
+      SELECT v.id, v.judul, v.kode,
+             COUNT(m.id) AS jumlah
+      FROM videos v
+      LEFT JOIN media_items m ON m.video_id = v.id
+      GROUP BY v.id
+      ORDER BY v.created_at DESC
+    `);
 
-  const res = await pool.query(`
-    SELECT v.id, v.judul, v.kode,
-           COUNT(m.id) AS jumlah
-    FROM videos v
-    LEFT JOIN media_items m ON m.video_id = v.id
-    GROUP BY v.id
-    ORDER BY v.created_at DESC
-  `);
+    if (res.rows.length === 0)
+      return bot.sendMessage(msg.chat.id, "📭 Belum ada konten.");
 
-  if (res.rows.length === 0)
-    return bot.sendMessage(msg.chat.id, "📭 Belum ada konten.");
+    const entries = res.rows.map((r, i) => {
+      const jumlah = parseInt(r.jumlah) || 1; // link lama = 1 video
+      return `${i + 1}. ${r.judul} (${r.id}) — ${jumlah} media\n🔗 https://t.me/${botUsername}?start=${r.kode}\n\n`;
+    });
 
-  let text = "📋 Daftar Konten\n\n";
-
-  res.rows.forEach((r, i) => {
-    const jumlah = parseInt(r.jumlah) || 1; // link lama = 1 video
-    text += `${i + 1}. ${r.judul} (${r.id}) — ${jumlah} media\n`;
-    text += `🔗 https://t.me/${botUsername}?start=${r.kode}\n\n`;
-  });
-
-  bot.sendMessage(msg.chat.id, text);
-
+    await sendLongMessage(
+      msg.chat.id,
+      `📋 Daftar Konten (Total: ${res.rows.length})\n\n`,
+      entries
+    );
+  } catch (err) {
+    console.error("Error /listvideo:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal memuat daftar: ${err.message}`);
+  }
 });
 
 // ==========================
 // HAPUS VIDEO
 // ==========================
 bot.onText(/\/hapus_(\d+)/, async (msg, match) => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
 
-  const admin = await isAdmin(msg.chat.id);
+    if (!admin)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
 
-  if (!admin)
-    return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
+    const id = parseInt(match[1]);
 
-  const id = parseInt(match[1]);
+    const res = await pool.query(
+      "SELECT judul FROM videos WHERE id=$1",
+      [id]
+    );
 
-  const res = await pool.query(
-    "SELECT judul FROM videos WHERE id=$1",
-    [id]
-  );
+    if (res.rows.length === 0)
+      return bot.sendMessage(msg.chat.id, "❌ Konten tidak ditemukan.");
 
-  if (res.rows.length === 0)
-    return bot.sendMessage(msg.chat.id, "❌ Konten tidak ditemukan.");
+    const judul = res.rows[0].judul;
 
-  const judul = res.rows[0].judul;
+    // media_items ikut terhapus otomatis (ON DELETE CASCADE)
+    await pool.query("DELETE FROM videos WHERE id=$1", [id]);
 
-  // media_items ikut terhapus otomatis (ON DELETE CASCADE)
-  await pool.query("DELETE FROM videos WHERE id=$1", [id]);
-
-  bot.sendMessage(msg.chat.id, `✅ Konten "${judul}" berhasil dihapus.`);
-
+    bot.sendMessage(msg.chat.id, `✅ Konten "${judul}" berhasil dihapus.`);
+  } catch (err) {
+    console.error("Error /hapus:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal menghapus konten: ${err.message}`);
+  }
 });
 
 // ==========================
 // BATAL UPLOAD
 // ==========================
 bot.onText(/\/batal/, async msg => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
+    if (!admin) return;
 
-  const admin = await isAdmin(msg.chat.id);
-  if (!admin) return;
+    const state = pendingUploads[msg.chat.id];
 
-  const state = pendingUploads[msg.chat.id];
+    if (!state)
+      return bot.sendMessage(msg.chat.id, "⚠️ Tidak ada proses upload yang aktif.");
 
-  if (!state)
-    return bot.sendMessage(msg.chat.id, "⚠️ Tidak ada proses upload yang aktif.");
+    clearTimeout(state.timer);
+    delete pendingUploads[msg.chat.id];
 
-  clearTimeout(state.timer);
-  delete pendingUploads[msg.chat.id];
-
-  bot.sendMessage(msg.chat.id, "✅ Upload dibatalkan.");
-
+    bot.sendMessage(msg.chat.id, "✅ Upload dibatalkan.");
+  } catch (err) {
+    console.error("Error /batal:", err.message);
+  }
 });
 
 // ==========================
 // ADMIN UPLOAD MEDIA (FOTO / VIDEO, BOLEH BANYAK / ALBUM)
 // ==========================
 bot.on("message", async msg => {
+  try {
+    const isPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
+    const isVideo = !!msg.video;
 
-  const isPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
-  const isVideo = !!msg.video;
+    if (!isPhoto && !isVideo) return;
 
-  if (!isPhoto && !isVideo) return;
+    const chatId = msg.chat.id;
 
-  const chatId = msg.chat.id;
+    const admin = await isAdmin(chatId);
+    if (!admin) return;
 
-  const admin = await isAdmin(chatId);
-  if (!admin) return;
+    if (!pendingUploads[chatId])
+      pendingUploads[chatId] = { items: [], timer: null };
 
-  if (!pendingUploads[chatId])
-    pendingUploads[chatId] = { items: [], timer: null };
+    const state = pendingUploads[chatId];
 
-  const state = pendingUploads[chatId];
+    if (isPhoto) {
+      // msg.photo berisi beberapa ukuran, ambil yang terbesar (terakhir)
+      state.items.push({
+        file_id: msg.photo[msg.photo.length - 1].file_id,
+        type: "photo",
+        message_id: msg.message_id
+      });
+    } else {
+      state.items.push({
+        file_id: msg.video.file_id,
+        type: "video",
+        message_id: msg.message_id
+      });
+    }
 
-  if (isPhoto) {
-    // msg.photo berisi beberapa ukuran, ambil yang terbesar (terakhir)
-    state.items.push({
-      file_id: msg.photo[msg.photo.length - 1].file_id,
-      type: "photo",
-      message_id: msg.message_id
-    });
-  } else {
-    state.items.push({
-      file_id: msg.video.file_id,
-      type: "video",
-      message_id: msg.message_id
-    });
-  }
+    // Tunggu sebentar supaya semua media dari album sudah masuk,
+    // baru kirim 1 pesan konfirmasi
+    clearTimeout(state.timer);
 
-  // Tunggu sebentar supaya semua media dari album sudah masuk,
-  // baru kirim 1 pesan konfirmasi
-  clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      if (!pendingUploads[chatId]) return;
 
-  state.timer = setTimeout(() => {
+      const total = state.items.length;
+      const foto = state.items.filter(i => i.type === "photo").length;
+      const video = total - foto;
 
-    if (!pendingUploads[chatId]) return;
-
-    const total = state.items.length;
-    const foto = state.items.filter(i => i.type === "photo").length;
-    const video = total - foto;
-
-    bot.sendMessage(chatId,
+      bot.sendMessage(chatId,
 `📥 ${total} media diterima (${foto} foto, ${video} video)
 
 ➕ Kirim media lagi kalau mau ditambah
 📝 Atau ketik judul untuk menyelesaikan & membuat link
 
 (ketik /batal untuk membatalkan)`
-    );
-
-  }, 1500);
-
+      );
+    }, 1500);
+  } catch (err) {
+    console.error("Error upload media:", err.message);
+  }
 });
 
 // ==========================
 // TERIMA JUDUL DARI ADMIN
 // ==========================
 bot.on("message", async msg => {
+  try {
+    const chatId = msg.chat.id;
 
-  const chatId = msg.chat.id;
+    const state = pendingUploads[chatId];
 
-  const state = pendingUploads[chatId];
+    if (!state || state.items.length === 0) return;
+    if (!msg.text) return;
+    if (msg.text.startsWith("/")) return;
 
-  if (!state || state.items.length === 0) return;
-  if (!msg.text) return;
-  if (msg.text.startsWith("/")) return;
+    const admin = await isAdmin(chatId);
+    if (!admin) return;
 
-  const admin = await isAdmin(chatId);
-  if (!admin) return;
+    const judul = msg.text.trim();
+    const kode = generateCode();
 
-  const judul = msg.text.trim();
-  const kode = generateCode();
+    // urutkan sesuai urutan kirim
+    const items = [...state.items].sort((a, b) => a.message_id - b.message_id);
 
-  // urutkan sesuai urutan kirim
-  const items = [...state.items].sort((a, b) => a.message_id - b.message_id);
+    clearTimeout(state.timer);
+    delete pendingUploads[chatId];
 
-  clearTimeout(state.timer);
-  delete pendingUploads[chatId];
-
-  const ins = await pool.query(
-    "INSERT INTO videos (kode, judul) VALUES ($1, $2) RETURNING id",
-    [kode, judul]
-  );
-
-  const videoId = ins.rows[0].id;
-
-  for (let i = 0; i < items.length; i++) {
-    await pool.query(
-      "INSERT INTO media_items (video_id, file_id, type, urutan) VALUES ($1, $2, $3, $4)",
-      [videoId, items[i].file_id, items[i].type, i]
+    const ins = await pool.query(
+      "INSERT INTO videos (kode, judul) VALUES ($1, $2) RETURNING id",
+      [kode, judul]
     );
-  }
 
-  const link = `https://t.me/${botUsername}?start=${kode}`;
+    const videoId = ins.rows[0].id;
 
-  const template = `${judul}
+    for (let i = 0; i < items.length; i++) {
+      await pool.query(
+        "INSERT INTO media_items (video_id, file_id, type, urutan) VALUES ($1, $2, $3, $4)",
+        [videoId, items[i].file_id, items[i].type, i]
+      );
+    }
+
+    const link = `https://t.me/${botUsername}?start=${kode}`;
+
+    const template = `${judul}
 
 ${link}
 
@@ -465,22 +493,23 @@ SELENGKAPNYA DI GRUP VlP
 pc @mieayampangsit18
 testi @testivipseductease`;
 
-  bot.sendMessage(chatId, template);
-
+    bot.sendMessage(chatId, template);
+  } catch (err) {
+    console.error("Error simpan konten:", err.message);
+    bot.sendMessage(msg.chat.id, `⚠️ Gagal menyimpan konten: ${err.message}`);
+  }
 });
 
 // ==========================
 // START WITH LINK
 // ==========================
 bot.onText(/\/start (.+)/, async (msg, match) => {
-
   const chatId = msg.chat.id;
   const kode = match[1];
 
   const joined = await checkMembership(chatId);
 
   if (!joined) {
-
     return bot.sendMessage(chatId,
       "🚫 Kamu harus join channel & grup kami dulu untuk melihat konten!",
       {
@@ -507,7 +536,6 @@ bot.onText(/\/start (.+)/, async (msg, match) => {
           ]
         }
       });
-
   }
 
   try {
@@ -517,14 +545,12 @@ bot.onText(/\/start (.+)/, async (msg, match) => {
     console.error("sendContent error:", err.message);
     bot.sendMessage(chatId, "⚠️ Gagal mengirim konten, coba lagi nanti.");
   }
-
 });
 
 // ==========================
 // CEK ULANG JOIN
 // ==========================
 bot.on("callback_query", async query => {
-
   const chatId = query.message.chat.id;
   const data = query.data;
 
@@ -535,16 +561,13 @@ bot.on("callback_query", async query => {
   const joined = await checkMembership(chatId);
 
   if (!joined) {
-
     return bot.answerCallbackQuery(query.id, {
       text: "❌ Kamu belum join",
       show_alert: true
     });
-
   }
 
   try {
-
     const ok = await sendContent(chatId, kode);
 
     if (!ok) {
@@ -553,7 +576,6 @@ bot.on("callback_query", async query => {
         show_alert: true
       });
     }
-
   } catch (err) {
     console.error("sendContent error:", err.message);
     return bot.answerCallbackQuery(query.id, {
@@ -563,18 +585,17 @@ bot.on("callback_query", async query => {
   }
 
   bot.answerCallbackQuery(query.id);
-
 });
 
 // ==========================
 // START BIASA
 // ==========================
 bot.onText(/\/start$/, async msg => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
 
-  const admin = await isAdmin(msg.chat.id);
-
-  if (admin) {
-    return bot.sendMessage(msg.chat.id,
+    if (admin) {
+      return bot.sendMessage(msg.chat.id,
 `📤 Panduan Admin
 
 Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung muncul
@@ -587,49 +608,51 @@ Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung munc
 /addadmin (id) — tambah admin
 /removeadmin (id) — hapus admin
 /myid — lihat ID kamu`
-    );
-  }
+      );
+    }
 
-  const joined = await checkMembership(msg.chat.id);
+    const joined = await checkMembership(msg.chat.id);
 
-  if (joined) {
-    return bot.sendMessage(msg.chat.id,
-      "✅ Kamu sudah join! Klik link dari channel kami untuk menonton konten.",
+    if (joined) {
+      return bot.sendMessage(msg.chat.id,
+        "✅ Kamu sudah join! Klik link dari channel kami untuk menonton konten.",
+        {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "Ke Channel",
+                  url: `https://t.me/${CHANNEL_USERNAME.replace("@", "")}`
+                }
+              ]
+            ]
+          }
+        }
+      );
+    }
+
+    bot.sendMessage(msg.chat.id,
+      "👋 Halo! Untuk mendapatkan konten, join channel & grup kami dulu ya!",
       {
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "Ke Channel",
+                text: "Join Channel",
                 url: `https://t.me/${CHANNEL_USERNAME.replace("@", "")}`
+              }
+            ],
+            [
+              {
+                text: "Join Grup",
+                url: GROUP_INVITE_LINK
               }
             ]
           ]
         }
       }
     );
+  } catch (err) {
+    console.error("Error /start:", err.message);
   }
-
-  bot.sendMessage(msg.chat.id,
-    "👋 Halo! Untuk mendapatkan konten, join channel & grup kami dulu ya!",
-    {
-      reply_markup: {
-        inline_keyboard: [
-          [
-            {
-              text: "Join Channel",
-              url: `https://t.me/${CHANNEL_USERNAME.replace("@", "")}`
-            }
-          ],
-          [
-            {
-              text: "Join Grup",
-              url: GROUP_INVITE_LINK
-            }
-          ]
-        ]
-      }
-    }
-  );
-
 });
