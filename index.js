@@ -3,7 +3,13 @@ const { Pool } = require('pg');
 const crypto = require("crypto");
 
 const token = process.env.BOT_TOKEN;
-const bot = new TelegramBot(token, { polling: true });
+const bot = new TelegramBot(token, {
+  polling: {
+    params: {
+      allowed_updates: ["message", "callback_query", "chat_member"]
+    }
+  }
+});
 
 // ==========================
 // ERROR HANDLER (Mencegah bot crash & restart berulang)
@@ -47,10 +53,10 @@ const CONTENT_CAPTION = `🔥 <b>Baru pemanasan!</b> Mau versi full &amp; ribuan
 ⭐️ <b>Testi:</b> @testivipseductease`;
 
 // ==========================
-// STATE — menyimpan media sementara
-// pendingUploads[chatId] = { items: [{file_id, type, message_id}], timer }
+// STATE — menyimpan media sementara & kuota link VIP
 // ==========================
 const pendingUploads = {};
+const vipLinkLimits = {};
 
 // ==========================
 // HELPER: KIRIM TEKS PANJANG (AUTO-SPLIT MAX 3500 KARAKTER)
@@ -97,7 +103,6 @@ function generateCode() {
       );
     `);
 
-    // TABEL BARU: isi media per link (foto / video, bisa banyak)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS media_items (
         id SERIAL PRIMARY KEY,
@@ -158,7 +163,6 @@ async function checkMembership(userId) {
 
 // ==========================
 // KIRIM SEMUA MEDIA UNTUK 1 KODE
-// return true kalau ketemu, false kalau tidak
 // ==========================
 async function sendContent(chatId, kode) {
   const post = await pool.query(
@@ -177,17 +181,14 @@ async function sendContent(chatId, kode) {
 
   let items = mediaRes.rows;
 
-  // Kompatibel dengan link lama (video tunggal di kolom videos.file_id)
   if (items.length === 0 && row.file_id) {
     items = [{ file_id: row.file_id, type: "video" }];
   }
 
   if (items.length === 0) return false;
 
-  // Caption dipasang di media pertama saja (kalau lebih dari 10 media, hanya di kiriman pertama)
   const capOpts = { caption: CONTENT_CAPTION, parse_mode: "HTML" };
 
-  // Telegram: sendMediaGroup maksimal 10 item per kirim, minimal 2
   for (let i = 0; i < items.length; i += 10) {
     const chunk = items.slice(i, i + 10);
     const withCaption = i === 0;
@@ -245,13 +246,17 @@ bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
       minute: "2-digit"
     });
 
-    // Label maksimal 32 karakter sesuai batas Telegram API
     const linkName = `VIP ${limit} slot (${nowWIB})`.slice(0, 32);
 
     const invite = await bot.createChatInviteLink(VIP_GROUP_ID, {
       name: linkName,
       member_limit: limit
     });
+
+    vipLinkLimits[invite.invite_link] = {
+      limit,
+      joined: new Set()
+    };
 
     await bot.sendMessage(
       msg.chat.id,
@@ -260,7 +265,7 @@ bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
 🔗 ${invite.invite_link}
 
 👥 <b>Kuota:</b> ${limit} orang
-🔒 <b>Status:</b> Otomatis hangus setelah ${limit} orang bergabung`,
+🔒 <b>Status:</b> Otomatis dicabut permanen setelah ${limit} orang masuk`,
       {
         parse_mode: "HTML",
         disable_web_page_preview: true
@@ -272,6 +277,36 @@ bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
       msg.chat.id,
       `⚠️ Gagal membuat link VIP: ${err.response?.body?.description || err.message}\n\nPastikan bot sudah menjadi Admin di grup VIP dengan izin "Invite Users via Link" aktif.`
     );
+  }
+});
+
+// ==========================
+// PANTAU USER MASUK VIA LINK VIP & REVOKE OTOMATIS
+// ==========================
+bot.on("chat_member", async (update) => {
+  try {
+    if (update.chat.id !== VIP_GROUP_ID) return;
+
+    const oldStatus = update.old_chat_member?.status;
+    const newStatus = update.new_chat_member?.status;
+    const inviteLink = update.invite_link?.invite_link;
+
+    const wasOut = ["left", "kicked"].includes(oldStatus);
+    const isNowIn = ["member", "restricted"].includes(newStatus);
+
+    if (!wasOut || !isNowIn || !inviteLink) return;
+
+    const tracker = vipLinkLimits[inviteLink];
+    if (!tracker) return;
+
+    tracker.joined.add(update.new_chat_member.user.id);
+
+    if (tracker.joined.size >= tracker.limit) {
+      await bot.revokeChatInviteLink(VIP_GROUP_ID, inviteLink);
+      delete vipLinkLimits[inviteLink];
+    }
+  } catch (err) {
+    console.error("Error revoke VIP link:", err.response?.body || err.message);
   }
 });
 
@@ -373,7 +408,7 @@ bot.onText(/\/listvideo/, async msg => {
       return bot.sendMessage(msg.chat.id, "📭 Belum ada konten.");
 
     const entries = res.rows.map((r, i) => {
-      const jumlah = parseInt(r.jumlah) || 1; // link lama = 1 video
+      const jumlah = parseInt(r.jumlah) || 1;
       return `${i + 1}. ${r.judul} (${r.id}) — ${jumlah} media\n🔗 https://t.me/${botUsername}?start=${r.kode}\n\n`;
     });
 
@@ -410,7 +445,6 @@ bot.onText(/\/hapus_(\d+)/, async (msg, match) => {
 
     const judul = res.rows[0].judul;
 
-    // media_items ikut terhapus otomatis (ON DELETE CASCADE)
     await pool.query("DELETE FROM videos WHERE id=$1", [id]);
 
     bot.sendMessage(msg.chat.id, `✅ Konten "${judul}" berhasil dihapus.`);
@@ -463,7 +497,6 @@ bot.on("message", async msg => {
     const state = pendingUploads[chatId];
 
     if (isPhoto) {
-      // msg.photo berisi beberapa ukuran, ambil yang terbesar (terakhir)
       state.items.push({
         file_id: msg.photo[msg.photo.length - 1].file_id,
         type: "photo",
@@ -477,8 +510,6 @@ bot.on("message", async msg => {
       });
     }
 
-    // Tunggu sebentar supaya semua media dari album sudah masuk,
-    // baru kirim 1 pesan konfirmasi
     clearTimeout(state.timer);
 
     state.timer = setTimeout(() => {
@@ -521,7 +552,6 @@ bot.on("message", async msg => {
     const judul = msg.text.trim();
     const kode = generateCode();
 
-    // urutkan sesuai urutan kirim
     const items = [...state.items].sort((a, b) => a.message_id - b.message_id);
 
     clearTimeout(state.timer);
