@@ -32,11 +32,10 @@ const GROUP_ID = -1004337666009;
 // LINK INVITE GRUP
 const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 
-// LINK SUPPORT (isi dengan link tujuanmu, harus https)
-const SUPPORT_LINK_URL = "https://shorturl.at/sL0z6";
-
 // Caption yang otomatis muncul di konten
-const CONTENT_CAPTION = `Dengan mengklik link dibawah sekali berarti sudah mensupport mimin.\n${SUPPORT_LINK_URL}`;
+const CONTENT_CAPTION = `SELENGKAPNYA ? VlP ONLY 50K DAPET ALL KATEGORI GA DIPISAH
+pc @mieayampangsit18
+testi @testivipseductease`;
 
 // ==========================
 // STATE — menyimpan media sementara
