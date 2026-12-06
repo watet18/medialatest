@@ -33,9 +33,15 @@ const GROUP_ID = -1004337666009;
 const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 
 // Caption yang otomatis muncul di konten
-const CONTENT_CAPTION = `SELENGKAPNYA ? VlP ONLY 50K DAPET ALL KATEGORI GA DIPISAH
-pc @mieayampangsit18
-testi @testivipseductease`;
+const CONTENT_CAPTION = `🔥 <b>Baru pemanasan!</b> Mau versi full &amp; ribuan koleksi lainnya tanpa ribet klik link?
+
+💎 <b>JOIN VIP SEDUCTEASE (ONLY 50K)</b>
+✅ Akses 10.000+ konten (All Kategori, bebas pilih)
+✅ Tinggal play langsung di grup, update 24/7
+✅ Sekali bayar, akses selamanya
+
+📩 <b>Minat / tanya-tanya:</b> @mieayampangsit18
+⭐️ <b>Cek bukti &amp; testi:</b> @testivipseductease`;
 
 // ==========================
 // STATE — menyimpan media sementara
@@ -513,7 +519,7 @@ bot.onText(/\/start (.+)/, async (msg, match) => {
       chatId,
 `🔒 <b>AKSES TERKUNCI!</b>
 
-Untuk membuka dan menonton konten eksklusif ini, kamu wajib bergabung ke <b>Channel</b> & <b>Grup</b> kami terlebih dahulu 👇
+Untuk membuka dan menonton konten eksklusif ini, kamu wajib bergabung ke <b>Channel</b> &amp; <b>Grup</b> kami terlebih dahulu 👇
 
 <i>Setelah join keduanya, klik tombol verifikasi di bawah!</i>`,
       {
@@ -640,7 +646,7 @@ Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung munc
       msg.chat.id,
 `👋 <b>Halo!</b>
 
-Untuk mendapatkan dan menonton konten eksklusif, silakan bergabung ke <b>Channel</b> & <b>Grup</b> kami terlebih dahulu ya 👇`,
+Untuk mendapatkan dan menonton konten eksklusif, silakan bergabung ke <b>Channel</b> &amp; <b>Grup</b> kami terlebih dahulu ya 👇`,
       {
         parse_mode: "HTML",
         message_effect_id: "5046509860389126442",
