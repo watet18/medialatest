@@ -36,12 +36,12 @@ const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 const CONTENT_CAPTION = `🔥 <b>Baru pemanasan!</b> Mau versi full &amp; ribuan koleksi lainnya tanpa ribet klik link?
 
 💎 <b>JOIN VIP SEDUCTEASE (ONLY 50K)</b>
-✅ Akses 10.000+ konten (All Kategori, bebas pilih)
+✅ Akses 10.000+ konten (All Kategori, tanpa dipisah)
 ✅ Tinggal play langsung di grup, update 24/7
 ✅ Sekali bayar, akses selamanya
 
-📩 <b>Minat / tanya-tanya:</b> @mieayampangsit18
-⭐️ <b>Cek bukti &amp; testi:</b> @testivipseductease`;
+📩 <b>PC:</b> @mieayampangsit18
+⭐️ <b>Testi:</b> @testivipseductease`;
 
 // ==========================
 // STATE — menyimpan media sementara
