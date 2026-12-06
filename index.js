@@ -29,6 +29,9 @@ const CHANNEL_USERNAME = "@seducteasech";
 // GROUP WAJIB JOIN (grup privat pakai Chat ID)
 const GROUP_ID = -1004337666009;
 
+// GROUP VIP (grup privat pakai Chat ID)
+const VIP_GROUP_ID = -1004424287067;
+
 // LINK INVITE GRUP
 const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 
@@ -217,6 +220,60 @@ async function sendContent(chatId, kode) {
 
   return true;
 }
+
+// ==========================
+// GENERATE LINK VIP LIMITED-USE (/vip_1, /vip_5, dst)
+// ==========================
+bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
+    if (!admin)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
+
+    const limit = parseInt(match[1], 10);
+
+    if (limit < 1 || limit > 99999) {
+      return bot.sendMessage(msg.chat.id, "⚠️ Jumlah kuota harus antara 1 sampai 99.999.");
+    }
+
+    const nowWIB = new Date().toLocaleString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    // Label maksimal 32 karakter sesuai batas Telegram API
+    const linkName = `VIP ${limit} slot (${nowWIB})`.slice(0, 32);
+
+    const invite = await bot.createChatInviteLink(VIP_GROUP_ID, {
+      name: linkName,
+      member_limit: limit
+    });
+
+    await bot.sendMessage(
+      msg.chat.id,
+`🎟 <b>LINK UNDANGAN GRUP VIP</b>
+
+🔗 ${invite.invite_link}
+
+👥 <b>Kuota:</b> ${limit} orang
+🔒 <b>Status:</b> Otomatis hangus setelah ${limit} orang bergabung`,
+      {
+        parse_mode: "HTML",
+        disable_web_page_preview: true
+      }
+    );
+  } catch (err) {
+    console.error("Error /vip_:", err.response?.body || err.message);
+    bot.sendMessage(
+      msg.chat.id,
+      `⚠️ Gagal membuat link VIP: ${err.response?.body?.description || err.message}\n\nPastikan bot sudah menjadi Admin di grup VIP dengan izin "Invite Users via Link" aktif.`
+    );
+  }
+});
 
 // ==========================
 // ADD ADMIN
@@ -612,6 +669,7 @@ bot.onText(/\/start$/, async msg => {
 Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung muncul
 
 📋 Command:
+/vip_(jumlah) — buat link grup VIP terbatas, contoh: /vip_1 atau /vip_5
 /listvideo — lihat semua konten
 /hapus_(id) — hapus konten, contoh: /hapus_1
 /batal — batalkan upload
