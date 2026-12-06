@@ -12,7 +12,7 @@ const bot = new TelegramBot(token, {
 });
 
 // ==========================
-// ERROR HANDLER (Mencegah bot crash & restart berulang)
+// ERROR HANDLER
 // ==========================
 bot.on("polling_error", (err) => console.error("Polling error:", err.message));
 process.on("unhandledRejection", (err) => console.error("Unhandled rejection:", err.message));
@@ -53,13 +53,13 @@ const CONTENT_CAPTION = `🔥 <b>Baru pemanasan!</b> Mau versi full &amp; ribuan
 ⭐️ <b>Testi:</b> @testivipseductease`;
 
 // ==========================
-// STATE — menyimpan media sementara & kuota link VIP
+// STATE
 // ==========================
 const pendingUploads = {};
 const vipLinkLimits = {};
 
 // ==========================
-// HELPER: KIRIM TEKS PANJANG (AUTO-SPLIT MAX 3500 KARAKTER)
+// HELPER: KIRIM TEKS PANJANG
 // ==========================
 async function sendLongMessage(chatId, header, entries) {
   let text = header;
@@ -119,10 +119,27 @@ function generateCode() {
       );
     `);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS vip_links (
+        invite_link TEXT PRIMARY KEY,
+        member_limit INTEGER NOT NULL,
+        joined_users TEXT DEFAULT '[]'
+      );
+    `);
+
     await pool.query(
       "INSERT INTO admins (id) VALUES ($1) ON CONFLICT DO NOTHING",
       [OWNER_ID]
     );
+
+    // Muat ulang link VIP aktif dari database
+    const savedLinks = await pool.query("SELECT invite_link, member_limit, joined_users FROM vip_links");
+    savedLinks.rows.forEach(r => {
+      vipLinkLimits[r.invite_link] = {
+        limit: r.member_limit,
+        joined: new Set(JSON.parse(r.joined_users || "[]"))
+      };
+    });
 
     console.log("✅ Database ready");
   } catch (err) {
@@ -258,6 +275,11 @@ bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
       joined: new Set()
     };
 
+    await pool.query(
+      "INSERT INTO vip_links (invite_link, member_limit, joined_users) VALUES ($1, $2, '[]') ON CONFLICT DO NOTHING",
+      [invite.invite_link, limit]
+    );
+
     await bot.sendMessage(
       msg.chat.id,
 `🎟 <b>LINK UNDANGAN GRUP VIP</b>
@@ -281,6 +303,32 @@ bot.onText(/^\/vip_(\d+)$/, async (msg, match) => {
 });
 
 // ==========================
+// REVOKE LINK VIP MANUAL (/revokevip https://t.me/+...)
+// ==========================
+bot.onText(/^\/revokevip\s+(https:\/\/t\.me\/\+\S+)$/, async (msg, match) => {
+  try {
+    const admin = await isAdmin(msg.chat.id);
+    if (!admin)
+      return bot.sendMessage(msg.chat.id, "❌ Hanya admin.");
+
+    const targetLink = match[1].trim();
+
+    await bot.revokeChatInviteLink(VIP_GROUP_ID, targetLink);
+    delete vipLinkLimits[targetLink];
+    await pool.query("DELETE FROM vip_links WHERE invite_link=$1", [targetLink]);
+
+    bot.sendMessage(msg.chat.id, `✅ Tautan berhasil dicabut:\n${targetLink}`, {
+      disable_web_page_preview: true
+    });
+  } catch (err) {
+    bot.sendMessage(
+      msg.chat.id,
+      `⚠️ Gagal mencabut tautan: ${err.response?.body?.description || err.message}`
+    );
+  }
+});
+
+// ==========================
 // PANTAU USER MASUK VIA LINK VIP & REVOKE OTOMATIS
 // ==========================
 bot.on("chat_member", async (update) => {
@@ -289,21 +337,39 @@ bot.on("chat_member", async (update) => {
 
     const oldStatus = update.old_chat_member?.status;
     const newStatus = update.new_chat_member?.status;
-    const inviteLink = update.invite_link?.invite_link;
+    const rawInviteLink = update.invite_link?.invite_link;
 
     const wasOut = ["left", "kicked"].includes(oldStatus);
     const isNowIn = ["member", "restricted"].includes(newStatus);
 
-    if (!wasOut || !isNowIn || !inviteLink) return;
+    if (!wasOut || !isNowIn || !rawInviteLink) return;
 
-    const tracker = vipLinkLimits[inviteLink];
-    if (!tracker) return;
+    // Telegram menyensor ujung invite_link di update dengan "..." -> ambil prefix sebelum "..."
+    const cleanPrefix = rawInviteLink.replace(/\.\.\.$/, "");
+    const matchedFullLink = Object.keys(vipLinkLimits).find(fullLink =>
+      fullLink === rawInviteLink || fullLink.startsWith(cleanPrefix)
+    );
 
+    if (!matchedFullLink) return;
+
+    const tracker = vipLinkLimits[matchedFullLink];
     tracker.joined.add(update.new_chat_member.user.id);
 
+    await pool.query(
+      "UPDATE vip_links SET joined_users=$1 WHERE invite_link=$2",
+      [JSON.stringify([...tracker.joined]), matchedFullLink]
+    );
+
     if (tracker.joined.size >= tracker.limit) {
-      await bot.revokeChatInviteLink(VIP_GROUP_ID, inviteLink);
-      delete vipLinkLimits[inviteLink];
+      await bot.revokeChatInviteLink(VIP_GROUP_ID, matchedFullLink);
+      delete vipLinkLimits[matchedFullLink];
+      await pool.query("DELETE FROM vip_links WHERE invite_link=$1", [matchedFullLink]);
+
+      bot.sendMessage(
+        OWNER_ID,
+        `🔒 Link VIP kuota <b>${tracker.limit} orang</b> sudah terpakai penuh (${tracker.joined.size}/${tracker.limit}) dan otomatis dicabut permanen.`,
+        { parse_mode: "HTML" }
+      ).catch(() => {});
     }
   } catch (err) {
     console.error("Error revoke VIP link:", err.response?.body || err.message);
@@ -477,7 +543,7 @@ bot.onText(/\/batal/, async msg => {
 });
 
 // ==========================
-// ADMIN UPLOAD MEDIA (FOTO / VIDEO, BOLEH BANYAK / ALBUM)
+// ADMIN UPLOAD MEDIA
 // ==========================
 bot.on("message", async msg => {
   try {
@@ -593,7 +659,7 @@ testi @testivipseductease`;
 });
 
 // ==========================
-// START WITH LINK (DENGAN EFEK EMOJI API 🔥)
+// START WITH LINK
 // ==========================
 bot.onText(/\/start (.+)/, async (msg, match) => {
   const chatId = msg.chat.id;
@@ -700,6 +766,7 @@ Kirim foto/video (boleh banyak sekaligus) → ketik judul → link langsung munc
 
 📋 Command:
 /vip_(jumlah) — buat link grup VIP terbatas, contoh: /vip_1 atau /vip_5
+/revokevip (link) — cabut link VIP secara manual
 /listvideo — lihat semua konten
 /hapus_(id) — hapus konten, contoh: /hapus_1
 /batal — batalkan upload
