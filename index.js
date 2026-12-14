@@ -44,7 +44,8 @@ const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 // Caption yang otomatis muncul di konten
 const CONTENT_CAPTION = `🔥 <b>Baru pemanasan!</b> Mau versi full &amp; ribuan koleksi lainnya tanpa ribet klik link?
 
-💎 <b>JOIN VIP SEDUCTEASE (ONLY 50K)</b>
+💎 <b>JOIN VIP SEDUCTEASE (ONLY 25K)</b>
+
 ✅ Akses 10.000+ konten (All Kategori, tanpa dipisah)
 ✅ Tinggal play langsung di grup, update 24/7
 ✅ Sekali bayar, akses selamanya
@@ -646,7 +647,7 @@ ${link}
 SELENGKAPNYA DI GRUP VlP
 10.000+ KONTEN UPDATE 24/7
 
-💰𝗢𝗡𝗟𝗬 𝟱𝟬𝗸💰
+💰𝗢𝗡𝗟𝗬 25𝗸💰
 
 pc @mieayampangsit18
 testi @testivipseductease`;
