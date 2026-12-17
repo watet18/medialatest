@@ -648,7 +648,8 @@ ${link}
 SELENGKAPNYA DI GRUP VlP
 10.000+ KONTEN UPDATE 24/7
 
-💰𝗢𝗡𝗟𝗬 25𝗸💰
+💸𝟓𝟎𝐊 ➔ 𝐎𝐍𝐋𝐘 𝟐𝟓𝐊💸
+(ᴘʀᴏᴍᴏ ᴋʜᴜsᴜs ᴀᴋʜɪʀ ᴛᴀʜᴜɴ)
 
 pc @mieayampangsit18
 testi @testivipseductease`;
