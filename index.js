@@ -42,7 +42,8 @@ const VIP_GROUP_ID = -1004424287067;
 const GROUP_INVITE_LINK = "https://t.me/+YbuW46Lf8zg3ZGFl";
 
 // Caption yang otomatis muncul di konten
-const CONTENT_CAPTION = `<b>INI HANYA PREVIEW!</b> Full durasi &amp; konten selengkapnya ada di grup VIP.
+const CONTENT_CAPTION = `<b>❗INI HANYA PREVIEW❗</b>
+Full durasi &amp; konten selengkapnya ada di grup VIP.
 
 💎 <b>JOIN VIP SEDUCTEASE — PROMO AKHIR TAHUN</b>
 💸 <s>50K</s> ➔ <b>ONLY 25K</b>
